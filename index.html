@@ -238,8 +238,6 @@ section:has(> .cal-edit) > .day-h .section-label{margin:0;font-family:var(--disp
 .c2-times{font-size:12.5px;margin:0}
 .c2-ins textarea{min-width:0;padding:6px 10px;min-height:34px;font:inherit;font-size:14px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;resize:vertical}
 .pill-btn{background:none!important;border:0!important;box-shadow:none!important;outline:0;min-height:0!important;width:auto!important;padding:0;display:inline-flex;align-items:center;gap:3px;cursor:pointer;color:var(--muted)}
-.pill-caret{display:inline-flex;color:var(--muted)}
-.pill-caret svg{width:12px;height:12px}
 .status-menu{flex-basis:100%;display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
 .status-menu .btn{padding:5px 12px;min-height:32px;font-size:13px}
 .status-menu .btn.on{border-color:var(--accent);color:var(--accent);font-weight:700}
@@ -820,7 +818,7 @@ const CONFIG = {
   listName: "Armor Bearers Schedule",   // the schedule list on the site (looked up by name)
   listId:   "",                    // optional: paste the list's ID to skip the name lookup
   profileCategory: "🎂 Birthday",
-  abSkip: ["Denise Benton"],   // on the Team but never offered as an Armor Bearer on Edit Schedule
+  abSkip: ["77"],   // Roster row ids on the Team but never offered as an Armor Bearer (Denise Benton)
   preloadDays: { 0: "Sunday Morning", 3: "Wednesday Night" },
   // Automatic Service Time and Call Time by Service Category (filled on rows that have none yet).
   serviceTimes: {
@@ -832,7 +830,7 @@ const CONFIG = {
     "Friday Night": { svc: "7:00 PM", call: "6:30 PM" },
   },
   // Standing pairings: the pastor's row gets this Armor Bearer automatically unless either is absent that day.
-  autoAssign: { "Pastor Marvin": "Darrius Johnson", "Pastor Claude": "Tyrone Russell" },
+  autoAssign: { "Pastor Marvin": "83", "Pastor Claude": "84" },   // Roster row ids (Darrius Johnson, Tyrone Russell), so renaming a profile doesn't break it
   // "Details" checklist shown on the serving cards (Next 7 Days, You're Serving Today) of whoever serves this pastor.
   roleDetails: {
     "Bishop Younger": "Check with Bishop to see if he needs anything before service.\nPut water and towels out, and make sure the area is clean.\nCheck Bishop’s robe suite, and make sure his office is clean.\nWait for Bishop outside.\nCommunicate with Security about Bishop’s arrival.\nAssist other Pastors (if needed).",
@@ -852,7 +850,7 @@ const CONFIG = {
 
 const onAppHost = !CONFIG.appHosts || CONFIG.appHosts.some(h => h.startsWith(".") ? location.hostname.endsWith(h) : location.hostname === h);
 // Bump together with CACHE in sw.js whenever the app changes.
-const APP_VERSION = "50";
+const APP_VERSION = "51";
 const DEMO = !CONFIG.clientId || /[?&]demo\b/.test(location.search) || !onAppHost;
 const SCOPES = ["User.Read", "User.ReadBasic.All", "Sites.ReadWrite.All"];
 
@@ -1401,10 +1399,10 @@ const ABSENT = "Absent";
 const isAbsent = i => lc(i.category || "") === lc(ABSENT);
 /* A pastor marked absent on a date drops off that date: their row is hidden (kept in SharePoint, so it comes back
    if the absence is removed) from the Calendar roster, serving cards and the edit view. */
-const pastorOffOn = i => !!i.role && S.items.some(a => isAbsent(a) && a.date === i.date && a.role === i.role && isPastorAbsence(a));
+const pastorOffOn = i => !!i.role && absentPastors(i.date).has(i.role);
 const assignments = () => S.items.filter(i => !isProfile(i) && !isAbsent(i) && i.date && !pastorOffOn(i));
 /* Absences: one "Absent" row per day. Armor Bearers: Full Name + Email. Pastors: Assigned To = the pastor. */
-const absentOn = k => S.items.filter(i => isAbsent(i) && (i.date === k && inSvc(i, svcNow(k))));
+const absentOn = k => S.items.filter(i => isAbsent(i) && onDay(i, k));
 const samePerson = (i, p) => !!p && ((!!p.email && i.email === p.email) || (!!i.fullName && !!p.fullName && lc(i.fullName) === lc(p.fullName)));
 const absencesOf = p => !p ? [] : S.items.filter(i => isAbsent(i) && i.date && (p.pastorRole ? i.role === p.pastorRole : (!isPastorAbsence(i) && samePerson(i, p))));
 const isPastorAbsence = i => !!i.role && !!PASTOR_EMAILS[i.role];
@@ -1733,7 +1731,7 @@ function viewHome(){
 /* Admins' Next 7 Days: the serving team (pastor + Armor Bearer pairs) for each day that has people scheduled. */
 function adminNext7(){
   const t = todayKey(), days = [];
-  for (let n = 0; n <= 7; n++){ const k = addDays(t, n); const a = assignments().filter(i => (i.date === k && inSvc(i, svcNow(k))) && !isNoService(i) && svcFilled(i.role)).sort((x, y) => Number(x.id) - Number(y.id)); if (a.length) days.push([k, a]); }
+  for (let n = 0; n <= 7; n++){ const k = addDays(t, n); const a = assignments().filter(i => onDay(i, k) && !isNoService(i) && svcFilled(i.role)).sort((x, y) => Number(x.id) - Number(y.id)); if (a.length) days.push([k, a]); }
   return `<section class="fold-sec ${foldClosed("next7") ? "closed" : ""}"><div class="n7-head">${foldHead("next7", "Next 7 Days", days.length, false)}${days.length && !foldClosed("next7") ? calViewToggle() : ""}</div>
     ${days.length ? days.map(([k, a]) => { const cats = [...new Set(a.map(i => i.category).filter(filled))];
       return `<div class="n7-day"><div class="day-h"><h2 class="section-label" style="margin:0">${esc(fmtLong(k))}${cats.length ? ` <span class="day-cat">${esc(cats.join(" / "))}</span>` : ""}</h2></div>${rosterBlock(a, null, { badge: true })}</div>`; }).join("")
@@ -1781,9 +1779,9 @@ function calAnnCard(a){
 }
 function eventsOn(k){
   const md = k.slice(5);
-  const a = assignments().filter(i => lc(i.status) === "accepted" && (i.date === k && inSvc(i, svcNow(k)))).sort((x,y) => (x.fullName||"").localeCompare(y.fullName||"") || x.role.localeCompare(y.role));
+  const a = assignments().filter(i => lc(i.status) === "accepted" && onDay(i, k)).sort((x,y) => (x.fullName||"").localeCompare(y.fullName||"") || x.role.localeCompare(y.role));
   const b = S.items.filter(i => isProfile(i) && !i.gone && i.birthday && i.birthday.slice(5) === md);
-  const none = S.items.some(i => (i.date === k && inSvc(i, svcNow(k))) && lc(i.category) === lc(CONFIG.noServiceCategory));
+  const none = S.items.some(i => onDay(i, k) && lc(i.category) === lc(CONFIG.noServiceCategory));
   return { a, b, none, n: annsOn(k) };
 }
 /* Calendar roster: photo squares or a list, picked with two icons beside the day's heading (remembered per phone). */
@@ -1872,7 +1870,7 @@ function backBar(title){ return `<div class="page-h"><button class="back" data-a
 
 function viewTeam(){
   const k = S.arg;
-  const list = assignments().filter(i => (i.date === k && inSvc(i, svcNow(k))) && approved(i)).sort(byDate);
+  const list = assignments().filter(i => onDay(i, k) && approved(i)).sort(byDate);
   return `${backBar("Serving Team")}<p class="sub" style="margin-top:-12px">${esc(fmtLong(k))}</p>
     ${list.length ? `<div class="roster">${list.map(i => pairTile(i, "member-of", i.id)).join("")}</div>`
       : `<div class="empty">No one is confirmed for this date yet.</div>`}`;
@@ -1942,7 +1940,7 @@ function viewAbsence(){
         <div class="grid7">${["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(x=>`<div class="dowh">${x}</div>`).join("")}${cells}</div>
         <div class="picked">${picked.length ? picked.map(k => `<button type="button" class="chip" data-act="abs-pick" data-date="${k}" aria-label="Remove ${esc(fmtLong(k))}">${esc(fmtShort(k))} <span aria-hidden="true">×</span></button>`).join("") : `<span class="hint">No dates picked yet.</span>`}</div>
       </div>
-      ${upcoming.length ? `<div class="field"><span class="label">Already Sent</span><div class="picked">${upcoming.map(k => { const r = mineAbs.find(i => (i.date === k && inSvc(i, svcNow(k)))); return `<button type="button" class="chip sent" data-act="abs-cancel" data-id="${esc(r.id)}" aria-label="Cancel time off on ${esc(fmtLong(k))}">${esc(fmtShort(k))} <span aria-hidden="true">×</span></button>`; }).join("")}</div>
+      ${upcoming.length ? `<div class="field"><span class="label">Already Sent</span><div class="picked">${upcoming.map(k => { const r = mineAbs.find(i => onDay(i, k)); return `<button type="button" class="chip sent" data-act="abs-cancel" data-id="${esc(r.id)}" aria-label="Cancel time off on ${esc(fmtLong(k))}">${esc(fmtShort(k))} <span aria-hidden="true">×</span></button>`; }).join("")}</div>
       ${S.absConfirm && mineAbs.some(i => i.id === S.absConfirm) ? (() => { const r = mineAbs.find(i => i.id === S.absConfirm), busy = S.busy.has(r.id); return `<div class="abs-confirm">Cancel ${whose} time off on ${esc(fmtShort(r.date))}?
         <button type="button" class="btn decline-soft" data-act="abs-cancel-yes" data-id="${esc(r.id)}" ${busy?"disabled":""}>${busy ? "Canceling…" : "Yes, Cancel It"}</button>
         <button type="button" class="btn" data-act="abs-cancel-keep">Keep It</button></div>`; })() : ""}</div>` : ""}
@@ -1964,7 +1962,6 @@ function absentCue(i){
       ${actions}</div></article>`;
 }
 
-const fmtBday = k => k ? fromKey(k).toLocaleDateString(undefined, {month:"long", day:"numeric"}) : "";
 /* Everyone in the Team Directory, for the admins' "Email All Team Members" button on Messages (communications.js). */
 function teamEmailPeople(){
   return S.items.filter(p => isProfile(p) && p.editable && !p.gone).map(p => ({ name: p.fullName || "", email: p.email || p.pendingEmail || "" }));
@@ -2123,10 +2120,11 @@ function adminDayHeader(k, rows){
     cat = `<button class="cat-btn" type="button" data-act="cat-edit" data-date="${k}" title="Change the Service Category">${esc(cats.join(" · ") || "Add Service Category")}${ICON.pencil}</button>`;
   }
   const rowsAll = rows.filter(i => !isAbsent(i)), dAsk = S.delAsk === "day:" + k;
-  const delDay = rowsAll.length ? (dAsk ? `<div class="no-svc-ask del-ask"><span>Delete everything on ${esc(fmtShort(k))}? This removes all ${rowsAll.length} ${rowsAll.length === 1 ? "card" : "cards"} for this date (absences stay).</span>
-      <button class="btn yes" type="button" data-act="del-yes" data-ids="${rowsAll.map(i => esc(i.id)).join(",")}" data-done="${esc(fmtShort(k))} deleted" ${S.delBusy ? "disabled" : ""}>${S.delBusy ? "Deleting…" : "Yes, Delete Date"}</button>
+  const svcName = svcNow(k) || cats[0] || "this service", many = svcsOn(k).length > 1;
+  const delDay = rowsAll.length ? (dAsk ? `<div class="no-svc-ask del-ask"><span>Delete ${esc(svcName)} on ${esc(fmtShort(k))}? This removes its ${rowsAll.length} ${rowsAll.length === 1 ? "card" : "cards"}${many ? ". Other services that day stay" : ""} (absences stay).</span>
+      <button class="btn yes" type="button" data-act="del-yes" data-ids="${rowsAll.map(i => esc(i.id)).join(",")}" data-done="${esc(svcName)} on ${esc(fmtShort(k))} deleted" ${S.delBusy ? "disabled" : ""}>${S.delBusy ? "Deleting…" : `Yes, Delete ${esc(svcName)}`}</button>
       <button class="btn" type="button" data-act="del-keep" ${S.delBusy ? "disabled" : ""}>Cancel</button></div>`
-    : `<button class="linkbtn del-day" type="button" data-act="del-ask" data-id="day:${k}">Delete this date</button>`) : "";
+    : `<button class="linkbtn del-day" type="button" data-act="del-ask" data-id="day:${k}">Delete ${esc(svcName)}</button>`) : "";
   return `<div class="admin-day"><h2 class="section-label">${esc(fmtLong(k))}</h2>${cat}${delDay}</div>`;
 }
 /* The No Service notice (at the top of the day's roster), or the red button that marks the day. */
@@ -2181,7 +2179,7 @@ async function applyDefaults(){
   if (DEMO || !isEditor()) return;
   const drive = await appAssetsDrive(), path = `/drives/${drive}/root:/app/defaults.json:/content`;
   let led; try { led = await API.g(path); } catch(e){ if (e.status !== 404) throw e; }
-  led = led && typeof led === "object" ? led : {}; led.times = led.times || {}; led.auto = led.auto || {}; led.instr = led.instr || {};
+  led = led && typeof led === "object" ? led : {}; led.times = led.times || {}; led.auto = led.auto || {}; delete led.instr;
   const t = todayKey(); let changed = 0, dirty = false;
   const rows = S.items.filter(i => !isProfile(i) && i.date && i.date >= t && !i.archived && !isNoService(i) && !isAbsent(i) && svcFilled(i.role) && !isGuestRole(i.role));
   for (const i of rows){
@@ -2194,25 +2192,24 @@ async function applyDefaults(){
       led.times[id] = i.category; dirty = true;
     }
     // Standing pairing
-    const abName = CONFIG.autoAssign?.[i.role];
-    if (abName && !led.auto[id]){
-      const ab = rosterPeople().find(p => lc(p.fullName) === lc(abName));
+    const abId = CONFIG.autoAssign?.[i.role];
+    if (abId && !led.auto[id]){
+      const ab = rosterPeople().find(p => String(p.id) === String(abId));
       const off = absentPastors(i.date).has(i.role) || (ab && isAbsentOn(ab, i.date)) || (ab && isNonActive(ab));
       if (ab && !off && !i.fullName){ f.SecurityName = ab.fullName; f.Status = "Pending"; if (ab.personId) f.NameLookupId = String(ab.personId); }
       if (ab && !off){ led.auto[id] = ab.fullName; dirty = true; }
     }
-    // Default instructions
-    const ins = null;   // default Instructions retired: Bishop's checklist is now the "Details" button on serving cards
-    if (ins && !led.instr[id]){ if (!i.instructions) f.Instructions = ins; led.instr[id] = 1; dirty = true; }
     if (Object.keys(f).length){
-      await API.update(i.id, f); changed++;
-      if (f.CallTime) i.call = f.CallTime; if (f.ServiceTime) i.svcTime = f.ServiceTime; if (f.Instructions) i.instructions = f.Instructions;
+      // One card failing (e.g. edited at the same moment) skips just that card; it's retried next time.
+      try { await API.update(i.id, f); } catch(e){ console.warn("Schedule defaults: card", i.id, e); delete led.times[id]; delete led.auto[id]; continue; }
+      changed++;
+      if (f.CallTime) i.call = f.CallTime; if (f.ServiceTime) i.svcTime = f.ServiceTime;
       if (f.SecurityName){ const ab = rosterPeople().find(p => p.fullName === f.SecurityName); i.fullName = f.SecurityName; i.status = "Pending"; i.email = ab?.email || ""; i.personId = ab?.personId || ""; }
     }
   }
   // Keep the file small: forget rows that are past or gone.
   const live = new Set(S.items.filter(i => !isProfile(i) && i.date >= t).map(i => String(i.id)));
-  for (const k of ["times", "auto", "instr"]) for (const id of Object.keys(led[k])) if (!live.has(id)){ delete led[k][id]; dirty = true; }
+  for (const k of ["times", "auto"]) for (const id of Object.keys(led[k])) if (!live.has(id)){ delete led[k][id]; dirty = true; }
   if (dirty) await API.g(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(led) });
   if (changed && preloadSafeToRender()){ render(); updateBadge(); }
   return changed;
@@ -2225,32 +2222,36 @@ async function preloadSchedule(force){
   let added = 0, dates = 0;
   try {
     const drive = await appAssetsDrive(), path = `/drives/${drive}/root:/app/preload.json:/content`;
-    const readLedger = async () => { try { const v = await API.g(path); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch(e){ if (e.status === 404) return {}; throw e; } };
+    let ledger; try { ledger = await API.g(path); } catch(e){ if (e.status !== 404) throw e; }
+    ledger = ledger && typeof ledger === "object" && !Array.isArray(ledger) ? ledger : {};
     const pastors = pastorList();
-    for (const k of preloadDates()){
-      const ledger = await readLedger(), seen = Array.isArray(ledger[k]) ? ledger[k] : null;
-      if (seen && pastors.every(p => seen.includes(p))) continue;
-      const local = S.items.filter(i => !isProfile(i) && (i.date === k && inSvc(i, svcNow(k))) && !i.archived);
-      let want = [];
-      if (!local.some(isNoService)){
-        const server = await API.dateRows(k);
-        if (server.length !== S.items.filter(i => !isProfile(i) && (i.date === k && inSvc(i, svcNow(k)))).length) continue;   // someone else just changed this date
-        const sched = local.filter(i => !isNoService(i) && !isAbsent(i));
-        if (seen || !sched.length) want = templateMissing(local.length ? local : [{ date: k }]).filter(p => !(seen || []).includes(p));
-      }
-      if (want.length){
-        const cat = templateCategory(local) || CONFIG.preloadDays[fromKey(k).getDay()], call = templateCallTime(local);
-        for (const pastor of want){
-          const extra = { Placement: pastor, ArchiveStatus: "Active", ...timesFor(cat) }; if (call) extra.CallTime = call;
-          const id = await API.addRow(k, cat, extra);
-          const it = normalize(id, { ...extra, ServiceCategory: cat }); it.date = k; it.archived = false; S.items.push(it); added++;
+    try {
+      for (const k of preloadDates()){
+        const seen = Array.isArray(ledger[k]) ? ledger[k] : null;
+        if (seen && pastors.every(p => seen.includes(p))) continue;
+        const local = S.items.filter(i => !isProfile(i) && i.date === k && !i.archived);   // the whole day, every service
+        let want = [];
+        if (!local.some(isNoService)){
+          const server = await API.dateRows(k);
+          if (server.length !== S.items.filter(i => !isProfile(i) && i.date === k).length) continue;   // someone else just changed this date
+          const sched = local.filter(i => !isNoService(i) && !isAbsent(i) && !isSvcMarker(i));
+          // Absent pastors are added too: their card stays hidden while they're off and shows again if the absence is removed.
+          if (seen || !sched.length) want = pastors.filter(p => !sched.some(i => i.role === p) && !(seen || []).includes(p));
         }
-        dates++;
+        if (want.length){
+          const cat = templateCategory(local) || CONFIG.preloadDays[fromKey(k).getDay()], call = templateCallTime(local);
+          for (const pastor of want){
+            const extra = { Placement: pastor, ArchiveStatus: "Active", ...timesFor(cat) }; if (call) extra.CallTime = call;
+            const id = await API.addRow(k, cat, extra);
+            const it = normalize(id, { ...extra, ServiceCategory: cat }); it.date = k; it.archived = false; S.items.push(it); added++;
+          }
+          dates++;
+        }
+        ledger[k] = [...new Set([...(seen || []), ...pastors])];
       }
-      const fresh = await readLedger(); fresh[k] = [...new Set([...(Array.isArray(fresh[k]) ? fresh[k] : []), ...pastors])];
-      for (const d of Object.keys(fresh)) if (d < todayKey()) delete fresh[d];
-      await API.g(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fresh, null, 1) });
-      if (want.length && preloadSafeToRender()) render();
+    } finally {
+      for (const d of Object.keys(ledger)) if (d < todayKey()) delete ledger[d];
+      await API.g(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ledger, null, 1) });
     }
     if (added) toast(`Added ${added} pastor ${added === 1 ? "row" : "rows"} to ${dates} upcoming ${dates === 1 ? "date" : "dates"} (Sundays and Wednesdays).`);
   } catch(e){ console.warn("Sunday/Wednesday preload:", e); if (added) toast(`Added ${added} pastor rows, then stopped: ${e.message}`, true); }
@@ -2297,14 +2298,6 @@ function delAsk(i){
     <button class="btn yes" type="button" data-act="del-yes" data-ids="${esc(i.id)}" data-done="${esc((i.role || "Position") + " deleted")}" ${S.delBusy ? "disabled" : ""}>${S.delBusy ? "Deleting…" : "Yes, Delete"}</button>
     <button class="btn" type="button" data-act="del-keep" ${S.delBusy ? "disabled" : ""}>Cancel</button></div>`;
 }
-/* A date chip that opens a date picker, for days that aren't on the schedule yet. */
-function adminPickChip(){
-  return `<button class="date-chip pick ${S.pickOpen ? "on" : ""}" type="button" data-act="admin-pick-open" aria-expanded="${!!S.pickOpen}" title="Pick another date"><span>Other</span><b>+</b><span>Date</span></button>`;
-}
-function adminPickField(){
-  return S.pickOpen ? `<div class="field pick-field"><label for="admin-pick">Pick a date</label><input type="date" id="admin-pick" value="${esc(S.adminDate || "")}"></div>` : "";
-}
-const adminDateList = base => [...new Set([...base, ...(S.adminExtra ? [S.adminExtra] : [])])].sort();
 
 /* ---------- More than one service on a day (Dec 1, 2026) ----------
    A "service" is a Service Category on a date (e.g. Dec 6: Sunday Morning and Sunday Evening). On Edit Schedule a day
@@ -2331,6 +2324,8 @@ function svcNow(k){
   const list = svcsOn(k), c = (S.svcSel || {})[k];
   return (svcMemo = { key, val: list.length > 1 ? (list.includes(c) ? c : list[0]) : (list[0] || "") }).val;
 }
+/* A card is "on" date k when it is that date and in the service currently picked for it (if any). */
+const onDay = (i, k) => i.date === k && inSvc(i, svcNow(k));
 const inSvc = (i, svc) => !svc || !isSvcCat(i.category) || String(i.category).trim() === svc;
 function svcBar(k){
   const list = svcsOn(k), cur = svcNow(k);
@@ -2350,22 +2345,18 @@ function bySvc(items, draw){
   const other = items.filter(i => !isSvcCat(i.category));
   return list.map(c => `<h3 class="svc-h">${esc(c)}</h3>` + draw(items.filter(i => String(i.category || "").trim() === c))).join("") + (other.length ? draw(other) : "");
 }
-function viewAdmin(embedK){
-  if (!isEditor()) return embedK ? "" : `${backBar("Edit Schedule")}<div class="empty">Only schedule admins can edit the schedule.</div>`;
-  const dates = embedK ? [embedK] : adminDateList(adminDates());
-  if (embedK) S.adminDate = embedK;
-  if (!S.adminDate || !dates.includes(S.adminDate)) S.adminDate = dates.find(d => d >= S.adminDate) || dates[0] || todayKey();
-  if (!dates.includes(S.adminDate)) dates.push(S.adminDate);
-  const k = S.adminDate;
-  const dayRows = S.items.filter(i => !isProfile(i) && (i.date === k && inSvc(i, svcNow(k))) && !i.archived);
+/* Edit mode for one day on the Calendar (admins). */
+function viewAdmin(k){
+  if (!isEditor() || !k) return "";
+  S.adminDate = k;
+  const dayRows = S.items.filter(i => !isProfile(i) && onDay(i, k) && !i.archived);
   const rows = dayRows.filter(i => !isSvcMarker(i) && !isNoService(i) && !isAbsent(i) && !pastorOffOn(i)).sort((x, y) => Number(x.id) - Number(y.id));   // same order as the SharePoint list
   const offPastors = absentPastors(k), offPeople = absentPeople(k);
-  const chips = dates.map(d => { const x = fromKey(d); return `<button class="date-chip ${d === k ? "on" : ""}" data-act="admin-date" data-date="${d}" aria-pressed="${d === k}"><span>${x.toLocaleDateString(undefined,{weekday:"short"})}</span><b>${x.getDate()}</b><span>${x.toLocaleDateString(undefined,{month:"short"})}</span></button>`; }).join("");
   const cards = rows.map(i => {
     const sid = esc(i.id);
     const locked = lc(i.status) === "accepted" && !(S.adminUnlocked || new Set()).has(i.id);
     const prof = i.fullName ? profileOf(i) : null;
-    const abSel = `<select id="ad-pl-${sid}" data-f="FullName" aria-label="Armor Bearer for ${esc(roleText(i))}" ${locked ? "disabled" : ""}>${opts(rosterPeople().filter(p => (!isAbsentOn(p, k) && !isNonActive(p) && !(CONFIG.abSkip || []).some(n => lc(n) === lc(p.fullName))) || p.fullName === i.fullName).map(p => p.fullName).filter(Boolean), i.fullName, "—")}</select>`;
+    const abSel = `<select id="ad-pl-${sid}" data-f="FullName" aria-label="Armor Bearer for ${esc(roleText(i))}" ${locked ? "disabled" : ""}>${opts(rosterPeople().filter(p => (!isAbsentOn(p, k) && !isNonActive(p) && !(CONFIG.abSkip || []).includes(String(p.id))) || p.fullName === i.fullName).map(p => p.fullName).filter(Boolean), i.fullName, "—")}</select>`;
     return `<form class="panel admin-row c2 ${locked ? "locked" : ""}" data-id="${sid}">
       <div class="c2-main"><span class="c2-face">${avatar(servedOf(i), "face")}</span>
         <div class="c2-info"><span class="c2-pos">${esc(svcFilled(i.role) ? roleText(i) : "No pastor")}</span>${!isGuestRole(i.role) && PASTOR_TITLES[i.role] ? `<span class="c2-title">${esc(PASTOR_TITLES[i.role])}</span>` : ""}<span class="sub c2-sub">${esc([i.category, fmtShort(i.date)].filter(Boolean).join(" · "))}</span>${offPastors.has(i.role) ? `<span class="pill bad" style="align-self:flex-start">Absent</span>` : ""}</div>
@@ -2385,11 +2376,7 @@ function viewAdmin(embedK){
         ${isOutside(i.category) ? `<div class="oe-fields"><input data-f="ChurchName" type="text" placeholder="Church name" aria-label="Church name" value="${esc(i.church || "")}" ${locked ? "disabled" : ""}><input data-f="Location" type="text" placeholder="Address" autocomplete="street-address" aria-label="Address" value="${esc(i.location || "")}" ${locked ? "disabled" : ""}><input data-f="ServiceTime" type="text" placeholder="Time (e.g. 7:00 PM)" aria-label="Time" value="${esc(i.svcTime || "")}" ${locked ? "disabled" : ""}></div>` : ""}</div>
     </form>`;
   }).join("");
-  return `${embedK ? "" : backBar("Edit Schedule")}
-    ${embedK ? "" : `<ol class="panel steps"><li>Choose an Armor Bearer for each pastor from the drop down menu.</li><li>Hit the <span class="inline-check" aria-label="check">${ICON.check}</span> to send the request. The team member accepts or declines it in the app.</li></ol>
-    <div class="date-chips" role="group" aria-label="Service dates">${chips}${adminPickChip()}</div>
-    ${adminPickField()}`}
-    ${svcBar(k)}
+  return `${svcBar(k)}
     ${adminDayHeader(k, dayRows)}
     <div class="tpl-pair">${adminNoService(k, dayRows)}${adminTemplate(k, dayRows)}${adminGuest(k, dayRows)}</div>
     <p class="sub" style="margin:-4px 0 0">${rows.length} ${rows.length === 1 ? "Pastor" : "Pastors"} Scheduled · ${rows.filter(i => i.fullName).length} with an Armor Bearer</p>
@@ -2490,7 +2477,6 @@ async function shareApp(){
   try { await navigator.clipboard.writeText(text + "\n" + url); toast("Link copied. Paste it into a text or email to your team."); }
   catch(_){ prompt("Copy this link and send it to your team:", url); }
 }
-function shareBtn(){ return isEditor() ? `<button class="btn share-app" data-act="share-app">${ICON.share}Share App</button>` : ""; }
 const wantsInstall = /[?&]install\b/.test(location.search);
 function installGuide(force=false){
   if (!force && !wantsInstall) return "";
@@ -2687,11 +2673,6 @@ document.addEventListener("click", async e => {
       if (S.view !== "calendar") go("calendar"); else render(); break;
     }
     case "cal-edit-done": S.calEdit = false; S.statusMenu = null; S.catEdit = null; S.tplAsk = null; S.delAsk = null; S.guestAsk = null; render(); break;
-    case "admin-pick-open": {
-      S.pickOpen = !S.pickOpen; render();
-      const f = $("#admin-pick"); if (f){ f.focus(); try { f.showPicker(); } catch(_){} }
-      break;
-    }
     case "cat-edit": S.catEdit = b.dataset.date; render(); { const f = $("#cat-pick"); if (f){ f.focus(); try { f.showPicker(); } catch(_){} } } break;
     case "cat-cancel": S.catEdit = null; render(); break;
     case "svc-pick": S.svcSel = { ...(S.svcSel || {}), [b.dataset.date]: b.dataset.svc }; S.svcAsk = null; S.catEdit = null; render(); break;
@@ -2732,7 +2713,7 @@ document.addEventListener("click", async e => {
       if (!isEditor() || S.tplBusy) break;
       const k = b.dataset.date, cat = ($("#tpl-cat")?.value || "").trim();
       if (!cat){ toast("Choose a Service Category first.", true); break; }
-      const rows = S.items.filter(i => !isProfile(i) && (i.date === k && inSvc(i, svcNow(k))) && !i.archived);
+      const rows = S.items.filter(i => !isProfile(i) && onDay(i, k) && !i.archived);
       const who = ($("#tpl-who")?.value || "").trim();
       const miss = templateMissing(rows).filter(p => !who || p === who), call = templateCallTime(rows);
       let added = 0;
@@ -2750,7 +2731,6 @@ document.addEventListener("click", async e => {
       } catch(err){ toast(`Added ${added} of ${miss.length}. ` + err.message, true); }
       S.tplBusy = null; render(); break;
     }
-    case "admin-date": S.tplAsk = null; S.delAsk = null; S.catEdit = null; S.noSvcAsk = null; S.pickOpen = false; S.adminDate = b.dataset.date; render(); document.querySelector(`[data-act="admin-date"][data-date="${S.adminDate}"]`)?.scrollIntoView({ inline: "center", block: "nearest" }); break;
     case "del-ask": S.delAsk = b.dataset.id; render(); break;
     case "del-keep": S.delAsk = null; render(); break;
     case "del-yes": {
@@ -2886,7 +2866,7 @@ document.addEventListener("submit", async e => {
     { const v0 = $("#cat-pick")?.value || ""; if (v0) S.svcSel = { ...(S.svcSel || {}), [e.target.dataset.date]: v0 }; }
     if (!isEditor()) return;
     const k = e.target.dataset.date, v = $("#cat-pick").value.trim().replace(/\s+/g, " "); if (!v) return;
-    const list = S.items.filter(i => !isProfile(i) && (i.date === k && inSvc(i, svcNow(k))) && !isNoService(i) && !isAbsent(i) && i.category !== v);
+    const list = S.items.filter(i => !isProfile(i) && onDay(i, k) && !isNoService(i) && !isAbsent(i) && i.category !== v);
     const btn = e.target.querySelector('button[type="submit"]'); btn.disabled = true; btn.classList.add("busy");
     try {
       for (let n = 0; n < list.length; n += 6)   // a few rows at a time
@@ -2960,7 +2940,7 @@ document.addEventListener("submit", async e => {
     const name = $("#g-name").value.trim().replace(/\s+/g, " "), notes = $("#g-notes").value.trim(), cat = ($("#g-cat")?.value || "").trim();
     if (!name){ toast("Type the guest's name.", true); return; }
     if (!cat){ toast("Choose a Service Category first.", true); return; }
-    const rows = S.items.filter(i => !isProfile(i) && (i.date === k && inSvc(i, svcNow(k))) && !i.archived), call = templateCallTime(rows);
+    const rows = S.items.filter(i => !isProfile(i) && onDay(i, k) && !i.archived), call = templateCallTime(rows);
     const extra = { Placement: type, GuestName: name, ArchiveStatus: "Active" };
     if (notes) extra.Instructions = notes;
     if (call) extra.CallTime = call;
@@ -3036,7 +3016,6 @@ document.addEventListener("change", async e => {
     annFlyerRefresh(); return;
   }
   if (e.target.id === "abs-for"){ S.absFor = e.target.value || null; S.abs = null; S.absConfirm = null; render(); return; }
-  if (e.target.id === "admin-pick"){ if (e.target.value){ S.adminExtra = e.target.value; S.adminDate = e.target.value; S.catEdit = null; S.noSvcAsk = null; S.pickOpen = false; render(); } return; }
   const adRow = e.target.closest(".admin-row");
   if (adRow && e.target.tagName === "TEXTAREA") return;
   if (adRow){ adRow.querySelector('button[type="submit"]').disabled = false; return; }
@@ -3132,7 +3111,6 @@ async function linkPendingPeople(){
 /* About page (admins): help give someone without a linked account access to the SharePoint site. */
 /* Admins can archive someone (hidden from the Team Directory, birthdays and scheduling, but kept in the list
    so they can be restored) or delete their Roster row. Archived = Archive Status is set to Archive. */
-const goneName = n => !!n && S.items.some(i => isProfile(i) && i.gone && lc(i.fullName) === lc(n)) && !S.items.some(i => isProfile(i) && !i.gone && lc(i.fullName) === lc(n));
 const canManage = p => isEditor() && !!p && p.id != null && !String(p.id).startsWith("p-") && isProfile(p) && p.editable !== false;
 async function archiveWrite(id, on){
   const f = { ArchiveStatus: on ? "Archive" : "Active" };
@@ -3244,19 +3222,6 @@ function adminSlot(p){
   const btn = `<button class="btn admin-toggle ${on ? "off" : ""}" data-act="admin-set" data-id="${esc(p.id)}" data-on="${on ? "0" : "1"}" ${busy ? "disabled" : ""}>${busy ? "Saving…" : on ? "Remove Admin" : "☆ Make Admin"}</button>`;
   return on ? `<span class="admin-slot">${tag}${btn}</span>` : btn;
 }
-function adminControl(p){
-  if (!isEditor() || !p || p.gone || p.id == null || String(p.id).startsWith("p-")) return "";
-  const em = personAdminEmail(p), on = isAdminPerson(p), built = BASE_EDITORS.includes(em), busy = S.busy.has("adm-" + p.id);
-  const me = !DEMO && S.me && S.me.emails.some(e => String(e).toLowerCase() === em);
-  const nm = esc(p.first || firstOf(p.fullName) || "them");
-  let body;
-  if (!em) body = `<p class="hint" style="margin:0">Add or link ${nm}’s email first; admin access goes by the email they sign in with.</p>`;
-  else if (built) body = `<p class="hint" style="margin:0">${nm} is a built-in admin for this app.</p>`;
-  else if (on && me) body = `<p class="hint" style="margin:0">You're an admin. Another admin can remove your admin access.</p>`;
-  else body = `<p class="hint" style="margin:0">${on ? `${nm} can edit the schedule, announcements and the team.` : `Admins can edit the schedule, announcements and the team.`}</p>
-      <div class="actions"><button class="btn ${on ? "decline-soft" : "blue"}" data-act="admin-set" data-id="${esc(p.id)}" data-on="${on ? "0" : "1"}" ${busy ? "disabled" : ""}>${busy ? "Saving…" : on ? "Remove Admin" : "★ Make Admin"}</button></div>`;
-  return `<section class="panel stack admin-ctl"><h2 class="section-label" style="margin:0">Admin Privileges</h2>${body}</section>`;
-}
 /* Admins: edit a team member's About card (birthday, phone; email too while it isn't linked to a sign-in). */
 const canEditCard = p => isEditor() && !!p && p.id != null && !String(p.id).startsWith("p-") && isProfile(p) && p.editable !== false;
 function cardEditBtn(p){
@@ -3283,19 +3248,6 @@ function adminTag(p){
 
 }
 /* The site user id for an email (adds the person to the site's user list if needed). */
-async function siteUserId(email){
-  if (!email) return "";
-  const known = (S.users || []).find(u => lc(u.email) === lc(email)); if (known) return String(known.id);
-  if (DEMO) return "";
-  try {
-    const tok = (await API.msal.acquireTokenSilent({ scopes: [`https://${CONFIG.siteHost}/AllSites.Write`], account: API.account })).accessToken;
-    const res = await fetch(`https://${CONFIG.siteHost}${CONFIG.sitePath}/_api/web/ensureuser`, { method: "POST",
-      headers: { Authorization: "Bearer " + tok, Accept: "application/json;odata=nometadata", "Content-Type": "application/json;odata=nometadata" },
-      body: JSON.stringify({ logonName: email }) });
-    if (!res.ok) return "";
-    return String((await res.json()).Id || "");
-  } catch(e){ return ""; }
-}
 
 /* Onboarding uses the signed-in leader's delegated permissions. No service keys. */
 const Onboarding = {
